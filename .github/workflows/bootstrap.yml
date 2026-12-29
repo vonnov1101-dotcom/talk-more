@@ -1,5 +1,5 @@
 
-name: Build TALK MORE Android
+name: Build TALK MORE Foundation
 
 on:
   push:
@@ -9,64 +9,112 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  build:
+  bootstrap:
+    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Setup Java
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Check project files
+      - name: Create Expo TypeScript project
         run: |
-          test -f package.json || {
-            echo "ERROR: package.json is missing"
-            exit 1
-          }
+          PROJECT_DIR="$RUNNER_TEMP/talk-more"
 
-          test -f App.tsx || {
-            echo "ERROR: App.tsx is missing"
-            exit 1
-          }
+          npx create-expo-app@latest "$PROJECT_DIR" \
+            --template blank-typescript \
+            --yes
 
-      - name: Install dependencies
-        run: npm install
+          rsync -a --exclude='.git' "$PROJECT_DIR/" ./
 
-      - name: Install Expo dependencies
-        run: npx expo install --check
-
-      - name: Generate Android project
-        run: npx expo prebuild --platform android --clean
-
-      - name: Build APK
-        working-directory: android
+      - name: Install TALK MORE dependencies
         run: |
-          chmod +x gradlew
-          ./gradlew assembleRelease
+          npm install @supabase/supabase-js \
+            @react-native-async-storage/async-storage \
+            react-native-url-polyfill
 
-      - name: Build AAB
-        working-directory: android
-        run: ./gradlew bundleRelease
+          npx expo install \
+            expo-blur \
+            expo-linear-gradient \
+            react-native-safe-area-context
 
-      - name: Upload APK and AAB
-        uses: actions/upload-artifact@v4
-        with:
-          name: TALK-MORE-Android
-          path: |
-            android/app/build/outputs/apk/release/*.apk
-            android/app/build/outputs/bundle/release/*.aab
-          if-no-files-found: error
-          retention-days: 30
+      - name: Configure TALK MORE
+        run: |
+          node <<'NODE'
+          const fs = require('fs');
+
+          const path = 'app.json';
+          const config = JSON.parse(fs.readFileSync(path, 'utf8'));
+
+          config.expo.name = 'TALK MORE';
+          config.expo.slug = 'talk-more';
+          config.expo.scheme = 'talkmore';
+
+          config.expo.android = {
+            ...config.expo.android,
+            package: 'com.venny.talkmore'
+          };
+
+          fs.writeFileSync(path, JSON.stringify(config, null, 2));
+          NODE
+
+      - name: Create Supabase configuration
+        run: |
+          mkdir -p src/lib
+
+          cat > src/lib/supabase.ts <<'EOF'
+          import 'react-native-url-polyfill/auto';
+          import AsyncStorage from '@react-native-async-storage/async-storage';
+          import { createClient } from '@supabase/supabase-js';
+
+          const supabaseUrl =
+            process.env.EXPO_PUBLIC_SUPABASE_URL || '';
+
+          const supabaseKey =
+            process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY || '';
+
+          export const supabase = createClient(
+            supabaseUrl,
+            supabaseKey,
+            {
+              auth: {
+                storage: AsyncStorage,
+                autoRefreshToken: true,
+                persistSession: true,
+                detectSessionInUrl: false,
+              },
+            }
+          );
+          EOF
+
+          cat > .env.example <<'EOF'
+          EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
+          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
+          EOF
+
+          touch .gitignore
+          grep -qxF '.env' .gitignore || echo '.env' >> .gitignore
+
+      - name: Commit project foundation
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes to commit."
+          else
+            git commit -m "Initialize TALK MORE Expo foundation"
+            git push origin HEAD:main
+          fi
