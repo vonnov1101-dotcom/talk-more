@@ -15,6 +15,10 @@ jobs:
   build:
     runs-on: ubuntu-latest
 
+    env:
+      EXPO_PUBLIC_SUPABASE_URL: ${{ secrets.EXPO_PUBLIC_SUPABASE_URL }}
+      EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -42,8 +46,25 @@ jobs:
             "build-tools;35.0.0" \
             "build-tools;36.0.0"
 
+      - name: Verify Supabase configuration
+        run: |
+          test -n "$EXPO_PUBLIC_SUPABASE_URL" || {
+            echo "Supabase URL secret is missing"
+            exit 1
+          }
+
+          test -n "$EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY" || {
+            echo "Supabase publishable key secret is missing"
+            exit 1
+          }
+
+          echo "Supabase configuration detected."
+
       - name: Install dependencies
         run: npm ci
+
+      - name: Check Expo configuration
+        run: npx expo-doctor
 
       - name: Generate Android project
         run: npx expo prebuild --platform android --clean
