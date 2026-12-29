@@ -1,58 +1,60 @@
 
-name: Build TALK MORE Foundation
+name: Build TALK MORE Android
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  bootstrap:
+  build:
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          persist-credentials: true
 
-      - name: Setup Node
+      - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: npm
 
-      - name: Generate Expo project
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Expo dependencies
+        run: npx expo install --check
+
+      - name: Generate Android native project
+        run: npx expo prebuild --platform android --clean
+
+      - name: Build APK
+        working-directory: android
         run: |
-          mkdir /tmp/talk-more
-          npx create-expo-app@latest /tmp/talk-more --template blank-typescript
+          chmod +x gradlew
+          ./gradlew assembleRelease
 
-          rsync -a --exclude='.git' /tmp/talk-more/ ./
+      - name: Build AAB
+        working-directory: android
+        run: ./gradlew bundleRelease
 
-      - name: Install application dependencies
-        run: |
-          npm install @supabase/supabase-js
-          npm install @react-navigation/native @react-navigation/bottom-tabs
-          npx expo install expo-blur expo-linear-gradient expo-splash-screen expo-status-bar expo-haptics expo-font react-native-reanimated react-native-worklets react-native-screens react-native-safe-area-context react-native-url-polyfill @react-native-async-storage/async-storage
-
-      - name: Configure Supabase environment
-        run: |
-          mkdir -p src/lib src/theme src/components src/screens src/navigation src/contexts
-
-          cat > .env.example <<'EOF'
-          EXPO_PUBLIC_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-          EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=YOUR_PUBLISHABLE_KEY
-          EOF
-
-      - name: Commit and push project foundation
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-
-          git add -A
-
-          if ! git diff --cached --quiet; then
-            git commit -m "Initialize TALK MORE Expo foundation"
-          fi
-
-          git push origin HEAD:main
+      - name: Upload APK and AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: TALK-MORE-Android
+          path: |
+            android/app/build/outputs/apk/release/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+          retention-days: 30
