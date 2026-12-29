@@ -13,7 +13,6 @@ permissions:
 
 jobs:
   bootstrap:
-    if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
 
     steps:
@@ -22,12 +21,25 @@ jobs:
         with:
           persist-credentials: true
 
+      - name: Check project status
+        id: project
+        run: |
+          if [ -f package.json ] && [ -f App.tsx ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+            echo "TALK MORE foundation already exists."
+          else
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+            echo "TALK MORE foundation needs initialization."
+          fi
+
       - name: Setup Node.js
+        if: steps.project.outputs.needed == 'true'
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
       - name: Create Expo TypeScript project
+        if: steps.project.outputs.needed == 'true'
         run: |
           PROJECT_DIR="$RUNNER_TEMP/talk-more"
 
@@ -38,8 +50,10 @@ jobs:
           rsync -a --exclude='.git' "$PROJECT_DIR/" ./
 
       - name: Install TALK MORE dependencies
+        if: steps.project.outputs.needed == 'true'
         run: |
-          npm install @supabase/supabase-js \
+          npm install \
+            @supabase/supabase-js \
             @react-native-async-storage/async-storage \
             react-native-url-polyfill
 
@@ -49,6 +63,7 @@ jobs:
             react-native-safe-area-context
 
       - name: Configure TALK MORE
+        if: steps.project.outputs.needed == 'true'
         run: |
           node <<'NODE'
           const fs = require('fs');
@@ -69,6 +84,7 @@ jobs:
           NODE
 
       - name: Create Supabase configuration
+        if: steps.project.outputs.needed == 'true'
         run: |
           mkdir -p src/lib
 
@@ -106,6 +122,7 @@ jobs:
           grep -qxF '.env' .gitignore || echo '.env' >> .gitignore
 
       - name: Commit project foundation
+        if: steps.project.outputs.needed == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -115,6 +132,6 @@ jobs:
           if git diff --cached --quiet; then
             echo "No changes to commit."
           else
-            git commit -m "Initialize TALK MORE Expo foundation"
+            git commit -m "Initialize TALK MORE Expo foundation [bootstrap-generated]"
             git push origin HEAD:main
           fi
